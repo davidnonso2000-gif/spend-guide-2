@@ -8,6 +8,15 @@ workflows:
       xcode: latest
       cocoapods: default
     scripts:
+      - name: Create Android folder
+        script: |
+          cp lib/main.dart /tmp/main.dart
+          cp pubspec.yaml /tmp/pubspec.yaml
+          cp icon.png /tmp/icon.png
+          flutter create --platforms=android --project-name spend_guide_2 .
+          cp /tmp/main.dart lib/main.dart
+          cp /tmp/pubspec.yaml pubspec.yaml
+          cp /tmp/icon.png icon.png
       - name: Get Flutter packages
         script: |
           flutter pub get
@@ -19,13 +28,3 @@ workflows:
           flutter build apk --release
     artifacts:
       - build/**/outputs/apk/**/*.apk
-      - build/**/outputs/bundle/**/*.aab
-      - /tmp/xcodebuild_logs/*.log
-      - flutter_drive.log
-    publishing:
-      email:
-        recipients:
-          - user@example.com
-        notify:
-          success: true
-          failure: false
