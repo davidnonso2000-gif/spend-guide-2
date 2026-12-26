@@ -154,7 +154,7 @@ class _HomePageState extends State<HomePage> {
                 const SizedBox(height: 4),
                 Text('₦${NumberFormat('#,##0').format(remain)} left', style: TextStyle(color: selectedBudget == b.name ? Colors.white70 : Colors.grey)),
                 const SizedBox(height: 10),
-                ClipRRect(borderRadius: BorderRadius.circular(10), child: TweenAnimationBuilder<double>(tween: Tween(begin: 0, end: pct), duration: const Duration(milliseconds: 800), curve: Curves.easeOutCubic,
+                ClipRRect(borderRadius: BorderRadius.circular(10), child: TweenAnimationBuilder<double>(tween: Tween<double>(begin: 0.0, end: pct), duration: const Duration(milliseconds: 800), curve: Curves.easeOutCubic,
                   builder: (_, v, __) => LinearProgressIndicator(value: v, minHeight: 6, backgroundColor: selectedBudget == b.name ? Colors.white24 : Colors.grey.shade200, valueColor: AlwaysStoppedAnimation(selectedBudget == b.name ? Colors.white : b.color)))),
                 const SizedBox(height: 8),
                 GestureDetector(onTap: () => _editBudget(b), child: Text('Tap to set budget • ${b.total == 0 ? 'Set' : '₦${NumberFormat('#,##0').format(b.total)}'}', style: TextStyle(fontSize: 11, color: selectedBudget == b.name ? Colors.white : Colors.grey))),
