@@ -1,143 +1,186 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:fl_chart/fl_chart.dart';
+import 'package:intl/intl.dart';
 import 'dart:convert';
 
-void main() => runApp(SpendGuideApp());
+void main() => runApp(const SpendGuideApp());
 
 class SpendGuideApp extends StatelessWidget {
+  const SpendGuideApp({super.key});
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'SpendGuide',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(primarySwatch: Colors.green, useMaterial3: true),
-      home: HomePage(),
+      theme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF6C5CE7))),
+      home: const HomePage(),
     );
   }
 }
 
+class Budget {
+  String name; double total; String icon; Color color;
+  Budget({required this.name, required this.total, required this.icon, required this.color});
+  Map<String, dynamic> toJson() => {'name': name, 'total': total, 'icon': icon, 'color': color.value};
+  factory Budget.fromJson(Map<String, dynamic> j) => Budget(name: j['name'], total: (j['total'] as num).toDouble(), icon: j['icon'], color: Color(j['color']));
+}
+
 class Expense {
-  String title; double amount; String category; DateTime date;
-  Expense({required this.title, required this.amount, required this.category, required this.date});
-  Map<String, dynamic> toJson() => {'title': title, 'amount': amount, 'category': category, 'date': date.toIso8601String()};
-  factory Expense.fromJson(Map<String, dynamic> j) => Expense(title: j['title'], amount: (j['amount'] as num).toDouble(), category: j['category'], date: DateTime.parse(j['date']));
+  String title; double amount; String budgetName; DateTime date;
+  Expense({required this.title, required this.amount, required this.budgetName, required this.date});
+  Map<String, dynamic> toJson() => {'title': title, 'amount': amount, 'budgetName': budgetName, 'date': date.toIso8601String()};
+  factory Expense.fromJson(Map<String, dynamic> j) => Expense(title: j['title'], amount: (j['amount'] as num).toDouble(), budgetName: j['budgetName'], date: DateTime.parse(j['date']));
 }
 
 class HomePage extends StatefulWidget {
+  const HomePage({super.key});
   @override
-  _HomePageState createState() => _HomePageState();
+  State<HomePage> createState() => _HomePageState();
 }
 
 class _HomePageState extends State<HomePage> {
+  List<Budget> budgets = [];
   List<Expense> expenses = [];
-  String currency = 'NGN';
-  double budget = 50000;
-  String filter = 'All';
-  String period = 'Monthly';
-
-  final currencies = {'NGN':'₦','USD':'\$','EUR':'€','GBP':'£','KES':'KSh','GHS':'GH₵','ZAR':'R','INR':'₹','CAD':'C\$','AUD':'A\$','JPY':'¥','BRL':'R\$','CNY':'¥','KRW':'₩','AED':'د.إ','SAR':'﷼','PHP':'₱','IDR':'Rp','PKR':'₨','BDT':'৳','NGN2':'₦'};
-  final categories = ['Food','Transport','Housing','Data / Airtime','Health','Shopping','Family','Education','Entertainment','Other'];
-  final catColors = [Colors.green, Colors.blue, Colors.orange, Colors.purple, Colors.red, Colors.teal, Colors.pink, Colors.brown, Colors.indigo, Colors.grey];
+  String selectedBudget = 'All';
+  final iconsMap = {'Clothes': Icons.checkroom, 'Rent': Icons.home, 'School Fees': Icons.school, 'Children': Icons.child_care, 'Outing': Icons.celebration, 'Food': Icons.fastfood, 'Transport': Icons.directions_bus, 'Other': Icons.category};
 
   @override
-  void initState(){ super.initState(); _load(); }
+  void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
-    final p = await SharedPreferences.getInstance();
-    final d = p.getString('expenses');
-    if(d != null) setState(()=> expenses = (jsonDecode(d) as List).map((e)=>Expense.fromJson(e)).toList());
-    setState((){
-      currency = p.getString('currency') ?? 'NGN';
-      budget = p.getDouble('budget') ?? 50000;
-      period = p.getString('period') ?? 'Monthly';
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      final bList = prefs.getStringList('budgets') ?? [];
+      if (bList.isEmpty) {
+        budgets = [
+          Budget(name: 'Clothes', total: 0, icon: 'Clothes', color: const Color(0xFF6C5CE7)),
+          Budget(name: 'Rent', total: 0, icon: 'Rent', color: const Color(0xFF00B894)),
+          Budget(name: 'School Fees', total: 0, icon: 'School Fees', color: const Color(0xFFE17055)),
+          Budget(name: 'Children', total: 0, icon: 'Children', color: const Color(0xFFFDCB6E)),
+          Budget(name: 'Outing', total: 0, icon: 'Outing', color: const Color(0xFFE84393)),
+          Budget(name: 'Food', total: 0, icon: 'Food', color: const Color(0xFF0984E3)),
+        ];
+      } else {
+        budgets = bList.map((e) => Budget.fromJson(jsonDecode(e))).toList();
+      }
+      final eList = prefs.getStringList('expenses') ?? [];
+      expenses = eList.map((e) => Expense.fromJson(jsonDecode(e))).toList();
     });
   }
+
   Future<void> _save() async {
-    final p = await SharedPreferences.getInstance();
-    p.setString('expenses', jsonEncode(expenses.map((e)=>e.toJson()).toList()));
-    p.setString('currency', currency);
-    p.setDouble('budget', budget);
-    p.setString('period', period);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('budgets', budgets.map((e) => jsonEncode(e.toJson())).toList());
+    await prefs.setStringList('expenses', expenses.map((e) => jsonEncode(e.toJson())).toList());
   }
 
-  String get sym => currencies[currency] ?? '₦';
-  List<Expense> get filtered {
-    final now = DateTime.now();
-    if(filter=='Today') return expenses.where((e)=> e.date.day==now.day && e.date.month==now.month && e.date.year==now.year).toList();
-    if(filter=='This Week') return expenses.where((e)=> now.difference(e.date).inDays < 7).toList();
-    if(filter=='This Month') return expenses.where((e)=> e.date.month==now.month && e.date.year==now.year).toList();
-    return expenses;
-  }
-  double get total => filtered.fold(0,(s,e)=>s+e.amount);
-  double get left => budget - total;
+  double spentFor(String name) => expenses.where((e) => e.budgetName == name).fold(0, (s, e) => s + e.amount);
+  double totalBudget() => budgets.fold(0, (s, b) => s + b.total);
+  double totalSpent() => expenses.fold(0, (s, e) => s + e.amount);
 
-  void _add() {
-    String title=''; String amt=''; String cat=categories[0];
-    showDialog(context: context, builder: (_)=> AlertDialog(
-      title: Text('Add Expense'),
-      content: Column(mainAxisSize: MainAxisSize.min, children:[
-        TextField(decoration: InputDecoration(labelText: 'What did you spend on? e.g Lunch'), onChanged:(v)=>title=v),
-        TextField(decoration: InputDecoration(labelText: 'Amount'), keyboardType: TextInputType.number, onChanged:(v)=>amt=v),
-        SizedBox(height:10),
-        DropdownButton<String>(value:cat,isExpanded:true,items:categories.map((c)=>DropdownMenuItem(value:c,child:Text(c))).toList(),onChanged:(v)=>setState(()=>cat=v!)),
-      ]),
-      actions:[
-        TextButton(onPressed:()=>Navigator.pop(context),child:Text('Cancel')),
-        ElevatedButton(onPressed:(){
-          if(title.isEmpty||amt.isEmpty) return;
-          setState(()=> expenses.add(Expense(title:title,amount:double.tryParse(amt)??0,category:cat,date:DateTime.now())));
-          _save(); Navigator.pop(context);
-        },child:Text('Save')),
-      ],
-    ));
+  Widget animatedMoney(double value, double size, Color color) {
+    return TweenAnimationBuilder<double>(tween: Tween(begin: 0, end: value), duration: const Duration(milliseconds: 900), curve: Curves.easeOutCubic,
+      builder: (_, val, __) => Text('₦${NumberFormat('#,##0').format(val)}', style: TextStyle(fontSize: size, fontWeight: FontWeight.bold, color: color)));
   }
 
-  void _setBudget(){
-    String b='';
-    showDialog(context: context, builder:(_)=> AlertDialog(title:Text('Set Budget'), content: Column(mainAxisSize: MainAxisSize.min, children:[
-      TextField(keyboardType:TextInputType.number, decoration:InputDecoration(labelText:'Budget Amount'), onChanged:(v)=>b=v),
-      DropdownButton<String>(value:period,isExpanded:true,items:['Daily','Weekly','Monthly'].map((p)=>DropdownMenuItem(value:p,child:Text(p))).toList(),onChanged:(v)=>setState(()=>period=v!)),
-    ]), actions:[ElevatedButton(onPressed:(){ setState(()=> budget=double.tryParse(b)??budget); _save(); Navigator.pop(context); },child:Text('Save'))]));
+  void _showAddBudget() {
+    final nameCtrl = TextEditingController(); final amountCtrl = TextEditingController();
+    showModalBottomSheet(context: context, isScrollControlled: true, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (ctx) => Padding(padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 20, right: 20, top: 20),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Create New Budget', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)), const SizedBox(height: 16),
+          TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Budget name e.g. Church, Data', border: OutlineInputBorder())), const SizedBox(height: 12),
+          TextField(controller: amountCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (₦)', border: OutlineInputBorder())), const SizedBox(height: 20),
+          SizedBox(width: double.infinity, height: 55, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6C5CE7), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+            onPressed: () { if (nameCtrl.text.isNotEmpty) { setState(() => budgets.add(Budget(name: nameCtrl.text, total: double.tryParse(amountCtrl.text) ?? 0, icon: 'Other', color: const Color(0xFF6C5CE7)))); _save(); Navigator.pop(context); } },
+            child: const Text('Create Budget', style: TextStyle(color: Colors.white)))), const SizedBox(height: 20),
+        ])));
+  }
+
+  void _showAddExpense() {
+    final titleCtrl = TextEditingController(); final amountCtrl = TextEditingController();
+    String budgetName = budgets.isNotEmpty ? budgets[0].name : 'Other';
+    showModalBottomSheet(context: context, isScrollControlled: true, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (ctx) => Padding(padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 20, right: 20, top: 20),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Add Expense', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)), const SizedBox(height: 16),
+          DropdownButtonFormField<String>(value: budgetName, decoration: const InputDecoration(labelText: 'Which Budget?', border: OutlineInputBorder()),
+            items: budgets.map((b) => DropdownMenuItem(value: b.name, child: Text(b.name))).toList(), onChanged: (v) => budgetName = v!), const SizedBox(height: 12),
+          TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'What did you buy?', border: OutlineInputBorder())), const SizedBox(height: 12),
+          TextField(controller: amountCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (₦)', border: OutlineInputBorder())), const SizedBox(height: 20),
+          SizedBox(width: double.infinity, height: 55, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6C5CE7), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+            onPressed: () { if (titleCtrl.text.isNotEmpty && amountCtrl.text.isNotEmpty) { setState(() => expenses.insert(0, Expense(title: titleCtrl.text, amount: double.tryParse(amountCtrl.text) ?? 0, budgetName: budgetName, date: DateTime.now()))); _save(); Navigator.pop(context); } },
+            child: const Text('Add Expense', style: TextStyle(color: Colors.white)))), const SizedBox(height: 20),
+        ])));
+  }
+
+  void _editBudget(Budget b) {
+    final ctrl = TextEditingController(text: b.total.toStringAsFixed(0));
+    showDialog(context: context, builder: (_) => AlertDialog(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)), title: Text('Edit ${b.name} Budget'),
+      content: TextField(controller: ctrl, keyboardType: TextInputType.number, decoration: const InputDecoration(prefixText: '₦ ', border: OutlineInputBorder())),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        ElevatedButton(onPressed: () { setState(() => b.total = double.tryParse(ctrl.text) ?? b.total); _save(); Navigator.pop(context); }, child: const Text('Save'))]));
   }
 
   @override
-  Widget build(BuildContext context){
-    Map<String,double> byCat={};
-    for(var e in filtered) byCat[e.category]=(byCat[e.category]??0)+e.amount;
+  Widget build(BuildContext context) {
+    final filtered = selectedBudget == 'All' ? expenses : expenses.where((e) => e.budgetName == selectedBudget).toList();
     return Scaffold(
-      appBar: AppBar(title:Text('SpendGuide'), backgroundColor: Colors.green, foregroundColor: Colors.white, actions:[
-        DropdownButton<String>(value:currency, underline:SizedBox(), dropdownColor:Colors.green, icon:Icon(Icons.attach_money,color:Colors.white),
-          items: currencies.keys.map((k)=>DropdownMenuItem(value:k,child:Text(k,style:TextStyle(color:Colors.white)))).toList(),
-          onChanged:(v)=>setState((){currency=v!;_save();})),
-        IconButton(icon:Icon(Icons.settings), onPressed:_setBudget),
-      ]),
-      body: Column(children:[
-        Container(width:double.infinity, padding:EdgeInsets.all(16), color:Colors.green[50], child:Column(children:[
-          Text('$period Budget • $filter', style:TextStyle(color:Colors.grey)),
-          Text('$sym ${budget.toStringAsFixed(0)}', style:TextStyle(fontSize:28,fontWeight:FontWeight.bold)),
-          SizedBox(height:8),
-          LinearProgressIndicator(value: budget>0 ? (total/budget).clamp(0,1):0, backgroundColor:Colors.grey[300], color: left<0?Colors.red:Colors.green, minHeight:8),
-          SizedBox(height:8),
-          Row(mainAxisAlignment:MainAxisAlignment.spaceBetween, children:[
-            Text('Spent: $sym ${total.toStringAsFixed(0)}'),
-            Text('Left: $sym ${left.toStringAsFixed(0)}', style:TextStyle(fontWeight:FontWeight.bold,color:left<0?Colors.red:Colors.green)),
-          ]),
-          SizedBox(height:8),
-          Row(mainAxisAlignment:MainAxisAlignment.center, children:['All','Today','This Week','This Month'].map((f)=> Padding(padding:EdgeInsets.symmetric(horizontal:4), child:ChoiceChip(label:Text(f), selected:filter==f, onSelected:(_)=>setState(()=>filter=f)))).toList()),
-        ])),
-        if(byCat.isNotEmpty) Container(height:150, padding:EdgeInsets.all(10), child: PieChart(PieChartData(sections: byCat.entries.map((e){
-          int idx=categories.indexOf(e.key); if(idx<0) idx=9;
-          return PieChartSectionData(value:e.value, title:'${e.key}\n${((e.value/total)*100).toStringAsFixed(0)}%', color:catColors[idx], radius:55, titleStyle:TextStyle(fontSize:10,color:Colors.white,fontWeight:FontWeight.bold));
-        }).toList(), sectionsSpace:2, centerSpaceRadius:20))),
-        Expanded(child: filtered.isEmpty ? Center(child:Text('No expenses yet.\nTap + to add one.',textAlign:TextAlign.center)) : ListView.builder(itemCount:filtered.length, itemBuilder:(_,i){
-          final e=filtered[filtered.length-1-i];
-          int idx=categories.indexOf(e.category); if(idx<0) idx=9;
-          return Dismissible(key:Key(e.date.toIso8601String()+i.toString()), direction:DismissDirection.endToStart, background:Container(color:Colors.red, alignment:Alignment.centerRight, padding:EdgeInsets.only(right:16), child:Icon(Icons.delete,color:Colors.white)), onDismissed:(_){ setState(()=>expenses.remove(e)); _save(); },
-          child: ListTile(leading:CircleAvatar(backgroundColor:catColors[idx], child:Text(e.category[0],style:TextStyle(color:Colors.white))), title:Text(e.title), subtitle:Text('${e.category} • ${e.date.day}/${e.date.month}/${e.date.year}'), trailing:Text('$sym ${e.amount.toStringAsFixed(0)}', style:TextStyle(fontWeight:FontWeight.bold))));
+      backgroundColor: const Color(0xFFF8F7FF),
+      appBar: AppBar(title: const Text('SpendGuide', style: TextStyle(fontWeight: FontWeight.bold)), backgroundColor: Colors.transparent, elevation: 0,
+        actions: [IconButton(onPressed: _showAddBudget, icon: const Icon(Icons.add_circle_outline))]),
+      body: SingleChildScrollView(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        AnimatedContainer(duration: const Duration(milliseconds: 600), width: double.infinity, padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF6C5CE7), Color(0xFFA29BFE)]), borderRadius: BorderRadius.circular(24)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Total Remaining', style: TextStyle(color: Colors.white70)), const SizedBox(height: 6),
+            animatedMoney(totalBudget() - totalSpent(), 32, Colors.white), const SizedBox(height: 12),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text('Spent: ₦${NumberFormat('#,##0').format(totalSpent())}', style: const TextStyle(color: Colors.white)),
+              Text('Total: ₦${NumberFormat('#,##0').format(totalBudget())}', style: const TextStyle(color: Colors.white)),
+            ]),
+          ])),
+        const SizedBox(height: 20),
+        const Text('My Budgets', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const SizedBox(height: 12),
+        SizedBox(height: 170, child: ListView.builder(scrollDirection: Axis.horizontal, itemCount: budgets.length, itemBuilder: (_, i) {
+          final b = budgets[i]; final spent = spentFor(b.name); final remain = b.total - spent;
+          final pct = b.total == 0 ? 0.0 : (spent / b.total).clamp(0, 1);
+          return GestureDetector(onTap: () => setState(() => selectedBudget = selectedBudget == b.name ? 'All' : b.name),
+            child: AnimatedContainer(duration: const Duration(milliseconds: 300), width: 160, margin: const EdgeInsets.only(right: 12), padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: selectedBudget == b.name ? b.color : Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: selectedBudget == b.name ? b.color : Colors.grey.shade200)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                CircleAvatar(backgroundColor: selectedBudget == b.name ? Colors.white24 : b.color.withOpacity(0.1), child: Icon(iconsMap[b.icon] ?? Icons.category, color: selectedBudget == b.name ? Colors.white : b.color)),
+                const SizedBox(height: 12),
+                Text(b.name, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: selectedBudget == b.name ? Colors.white : Colors.black)),
+                const SizedBox(height: 4),
+                Text('₦${NumberFormat('#,##0').format(remain)} left', style: TextStyle(color: selectedBudget == b.name ? Colors.white70 : Colors.grey)),
+                const SizedBox(height: 10),
+                ClipRRect(borderRadius: BorderRadius.circular(10), child: TweenAnimationBuilder<double>(tween: Tween(begin: 0, end: pct), duration: const Duration(milliseconds: 800), curve: Curves.easeOutCubic,
+                  builder: (_, v, __) => LinearProgressIndicator(value: v, minHeight: 6, backgroundColor: selectedBudget == b.name ? Colors.white24 : Colors.grey.shade200, valueColor: AlwaysStoppedAnimation(selectedBudget == b.name ? Colors.white : b.color)))),
+                const SizedBox(height: 8),
+                GestureDetector(onTap: () => _editBudget(b), child: Text('Tap to set budget • ${b.total == 0 ? 'Set' : '₦${NumberFormat('#,##0').format(b.total)}'}', style: TextStyle(fontSize: 11, color: selectedBudget == b.name ? Colors.white : Colors.grey))),
+              ])));
         })),
+        const SizedBox(height: 20),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text(selectedBudget == 'All' ? 'All Expenses' : '$selectedBudget Expenses', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          if (selectedBudget != 'All') TextButton(onPressed: () => setState(() => selectedBudget = 'All'), child: const Text('Show All')),
+        ]), const SizedBox(height: 10),
+        if (filtered.isEmpty) Container(padding: const EdgeInsets.all(30), width: double.infinity, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+          child: const Column(children: [Icon(Icons.wallet, size: 50, color: Colors.grey), SizedBox(height: 10), Text('No expenses yet in this budget', style: TextStyle(color: Colors.grey))])),
+        ...filtered.map((e) => Container(margin: const EdgeInsets.only(bottom: 10), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+          child: ListTile(
+            leading: CircleAvatar(backgroundColor: const Color(0xFF6C5CE7).withOpacity(0.1), child: Icon(iconsMap[e.budgetName] ?? Icons.category, color: const Color(0xFF6C5CE7))),
+            title: Text(e.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text('${e.budgetName} • ${DateFormat('MMM d, h:mm a').format(e.date)}'),
+            trailing: Text('-₦${NumberFormat('#,##0').format(e.amount)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
+            onLongPress: () { setState(() => expenses.remove(e)); _save(); },
+          ))),
+      ])),
+      floatingActionButton: Column(mainAxisSize: MainAxisSize.min, children: [
+        FloatingActionButton.small(onPressed: _showAddBudget, heroTag: 'budget', backgroundColor: Colors.white, child: const Icon(Icons.account_balance_wallet, color: Color(0xFF6C5CE7))),
+        const SizedBox(height: 10),
+        FloatingActionButton.extended(onPressed: _showAddExpense, heroTag: 'expense', backgroundColor: const Color(0xFF6C5CE7), icon: const Icon(Icons.add, color: Colors.white), label: const Text('Add Expense', style: TextStyle(color: Colors.white))),
       ]),
-      floatingActionButton: FloatingActionButton(backgroundColor:Colors.green, onPressed:_add, child:Icon(Icons.add, color:Colors.white)),
     );
   }
 }
